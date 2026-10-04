@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>撮影会タイマー</title>
+<style>
+:root{--bg:#f4f4f6;--fg:#1c1c20;--sub:#6a6a74;--card:#fff;--line:#d8d8de;--idle:#8a8a94;--run:#0a8f4e;--done:#d33;--btn:#e6e6ec;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#101114;--fg:#ececf1;--sub:#9a9aa6;--card:#1a1b20;--line:#2c2d35;--idle:#8a8a94;--run:#3ddc84;--done:#ff6b6b;--btn:#2a2b33}}
+:root[data-theme="dark"]{--bg:#101114;--fg:#ececf1;--sub:#9a9aa6;--card:#1a1b20;--line:#2c2d35;--idle:#8a8a94;--run:#3ddc84;--done:#ff6b6b;--btn:#2a2b33}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
+main{max-width:720px;margin:0 auto;padding:12px 14px 40px}
+.top{display:flex;justify-content:space-between;align-items:center;color:var(--sub);font-size:14px}
+#phase{font-weight:700;font-size:16px;color:var(--c)}
+body{--c:var(--idle)}body.run{--c:var(--run)}body.done{--c:var(--done)}
+#remain{font-size:clamp(88px,26vw,200px);font-weight:800;text-align:center;line-height:1.05;color:var(--c);font-variant-numeric:tabular-nums;margin:6px 0 0}
+.lbl{text-align:center;color:var(--sub);font-size:13px}
+.small{display:flex;justify-content:center;gap:22px;font-size:15px;color:var(--c);font-variant-numeric:tabular-nums;margin-top:6px}
+#next{text-align:center;font-size:14px;color:var(--sub);margin:8px 0 14px;min-height:20px}
+.btns{display:flex;gap:10px}
+button{font:inherit;border:0;border-radius:12px;padding:14px;background:var(--btn);color:var(--fg);flex:1;font-size:17px;font-weight:600}
+#go{background:var(--run);color:#fff}
+body:not(.run) #go{color:#fff}
+h2{font-size:14px;color:var(--sub);margin:22px 0 6px}
+textarea{width:100%;min-height:150px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;font-size:15px}
+details{margin-top:18px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+summary{font-weight:600;padding:6px 0}
+.row{display:grid;grid-template-columns:auto 56px 1fr auto;gap:6px;align-items:center;margin:6px 0}
+.row .ph{grid-column:2/4}
+input[type=text],input[type=number]{width:100%;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;font-size:15px}
+.row button,.tools button{padding:8px 10px;font-size:14px;flex:none}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.opt{display:flex;gap:10px;align-items:center;font-size:14px;margin:6px 0}
+</style>
+</head>
+<body>
+<main>
+ <div class="top"><span id="phase">停止中</span><span id="msg"></span></div>
+ <div id="remain">45:00</div>
+ <div class="lbl">終了までの残り時間</div>
+ <div class="small"><span>経過 <b id="el">00:00</b></span><span>現在 <b id="clk">--:--:--</b></span></div>
+ <div id="next"></div>
+ <div class="btns"><button id="go">開始</button><button id="pause">一時停止</button><button id="reset">リセット</button></div>
+
+ <h2>タイムテーブル（その日の分を貼り付け）</h2>
+ <textarea id="table" placeholder="ここにタイムテーブルを貼り付け"></textarea>
+
+ <details>
+  <summary>設定（アナウンス・音）</summary>
+  <p class="lbl" style="text-align:left">分は経過時間。文面が空欄ならSEのみ。チェックを外すとそのアナウンスはなし。最後の行が終了時刻になります。</p>
+  <div id="rows"></div>
+  <div class="tools"><button id="add">＋追加</button><button id="defaults">初期値に戻す</button><button id="tSe">SEテスト(開始)</button><button id="tEnd">SEテスト(終了)</button><button id="tVoice">音声テスト</button></div>
+  <div class="opt">繰り返し回数 <input id="rep" type="number" min="1" max="3" style="width:70px"> 読み上げ速度 <input id="rate" type="number" min="0.6" max="1.5" step="0.1" style="width:80px"></div>
+ </details>
+ <p class="lbl">※開始ボタンで音が有効になります。iPhoneはマナーモード(消音スイッチ)だとSEが鳴らないことがあります。動作中は画面を消さないようにしています。</p>
+</main>
+<script>
+const DEF=[
+{t:0,text:'',on:true,se:'start',phase:'撮影中（前半）'},
+{t:10,text:'ブース移動まで、残り10分です',on:true,se:'ding'},
+{t:15,text:'ブース移動まで、残り5分です',on:true,se:'ding'},
+{t:19,text:'ブース移動まで、残り1分です',on:true,se:'ding'},
+{t:20,text:'ブース移動の時間です。移動してください',on:true,se:'ding',phase:'撮影中（後半）'},
+{t:30,text:'終了まで、残り15分です',on:false,se:'ding'},
+{t:35,text:'チェキタイムです。終了まで、残り10分です',on:true,se:'ding',phase:'チェキタイム'},
+{t:40,text:'終了まで、残り5分です',on:true,se:'ding'},
+{t:44,text:'終了まで、残り1分です',on:true,se:'ding'},
+{t:45,text:'終了です。ありがとうございました',on:true,se:'end',phase:'終了'}];
+const $=id=>document.getElementById(id);
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+let cfg;try{cfg=JSON.parse(store.get('pt_cfg')||'null')}catch(e){cfg=null}
+if(!cfg||!cfg.ev)cfg={ev:JSON.parse(JSON.stringify(DEF)),rep:2,rate:1};
+const save=()=>store.set('pt_cfg',JSON.stringify(cfg));
+$('table').value=store.get('pt_table')||'';
+$('table').addEventListener('input',e=>store.set('pt_table',e.target.value));
+
+/* ---- audio ---- */
+let ctx=null,timers=[];
+function ac(){if(!ctx){const C=window.AudioContext||window.webkitAudioContext;if(C)ctx=new C()}if(ctx&&ctx.state!=='running')ctx.resume();return ctx}
+function beep(f,at,d,type,g){const c=ac();if(!c)return;const o=c.createOscillator(),v=c.createGain();o.type=type||'square';o.frequency.value=f;
+ const s=c.currentTime+at;v.gain.setValueAtTime(0,s);v.gain.linearRampToValueAtTime(g||.18,s+.005);v.gain.setValueAtTime(g||.18,s+d-.01);v.gain.linearRampToValueAtTime(0,s+d);
+ o.connect(v);v.connect(c.destination);o.start(s);o.stop(s+d+.02)}
+function burst(at,n){for(let i=0;i<n;i++)beep(2400,at+i*.16,.08)}
+function se(kind){let ms=0;
+ if(kind==='start'){burst(0,2);burst(.5,2);ms=1000}
+ else if(kind==='end'){for(let k=0;k<4;k++)burst(k*.75,3);ms=3100}
+ else if(kind==='ding'){beep(988,0,.35,'sine',.3);beep(740,.3,.5,'sine',.3);ms=900}
+ return ms}
+function speak(text){if(!text||!('speechSynthesis'in window))return;
+ const n=Math.max(1,+cfg.rep||2);
+ for(let i=0;i<n;i++){const u=new SpeechSynthesisUtterance(text);u.lang='ja-JP';u.rate=+cfg.rate||1;speechSynthesis.speak(u)}}
+function play(ev){speechSynthesis&&speechSynthesis.cancel();const ms=se(ev.se);
+ if(ev.text)timers.push(setTimeout(()=>speak(ev.text),ms))}
+function stopSound(){timers.forEach(clearTimeout);timers=[];try{speechSynthesis.cancel()}catch(e){}}
+function unlock(){ac();try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}catch(e){}}
+
+/* ---- timer ---- */
+let running=false,base=0,t0=0,fired=new Set(),done=false,lock=null;
+const evs=()=>cfg.ev.slice().sort((a,b)=>a.t-b.t);
+const total=()=>Math.max(...cfg.ev.map(e=>+e.t||0),1)*60;
+const el=()=>base+(running?(Date.now()-t0)/1000:0);
+const mmss=s=>{s=Math.max(0,Math.ceil(s));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
+async function wl(){try{if('wakeLock'in navigator&&running)lock=await navigator.wakeLock.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')wl()});
+function start(){if(running||done)return;unlock();running=true;t0=Date.now();wl();tick()}
+function pause(){if(!running)return;base=el();running=false;stopSound();try{lock&&lock.release()}catch(e){}draw()}
+function reset(){running=false;base=0;fired=new Set();done=false;stopSound();try{lock&&lock.release()}catch(e){}draw()}
+$('go').onclick=start;$('pause').onclick=pause;$('reset').onclick=()=>{if(!running&&base===0&&!done||confirm('リセットしますか？'))reset()};
+function tick(){const e=el(),T=total();
+ if(running){evs().forEach((ev,i)=>{const k=ev.t+'|'+i;const at=ev.t*60;
+  if(!fired.has(k)&&e>=at){fired.add(k);if(ev.on&&e-at<=8)play(ev)}});
+  if(e>=T){running=false;base=T;done=true;try{lock&&lock.release()}catch(e){}}}
+ draw()}
+function draw(){const e=el(),T=total();
+ document.body.className=done?'done':running?'run':'';
+ $('remain').textContent=mmss(T-e);$('el').textContent=mmss(e);
+ const n=new Date();$('clk').textContent=n.toTimeString().slice(0,8);
+ let ph='停止中';const list=evs();
+ if(running||base>0||done){ph='一時停止中';if(running)ph='撮影中';
+  const cur=list.filter(x=>x.t*60<=e&&x.phase).pop();if(cur&&(running||done))ph=cur.phase}
+ $('phase').textContent=ph;
+ const nx=list.find(x=>x.on&&x.text&&x.t*60>e);
+ $('next').textContent=(running||base>0)&&nx&&!done?`次のアナウンス：${mmss(nx.t*60-e)}後「${nx.text}」`:'';
+ $('go').textContent=base>0&&!done?'再開':'開始'}
+setInterval(()=>{if(running)tick();else draw()},200);
+
+/* ---- settings ---- */
+function rows(){const box=$('rows');box.innerHTML='';
+ cfg.ev.forEach((ev,i)=>{const r=document.createElement('div');r.className='row';
+  r.innerHTML=`<input type="checkbox" ${ev.on?'checked':''}><input type="number" step="any" min="0" value="${ev.t}"><input type="text" value="" placeholder="読み上げ文（空欄でSEのみ）"><button>×</button><input type="text" class="ph" value="" placeholder="この時点からの表示名（任意）">`;
+  const [c,m,tx,del,ph]=r.children;tx.value=ev.text;ph.value=ev.phase||'';
+  c.onchange=()=>{ev.on=c.checked;save()};m.oninput=()=>{ev.t=+m.value||0;save()};tx.oninput=()=>{ev.text=tx.value;save()};ph.oninput=()=>{ev.phase=ph.value;save()};
+  del.onclick=()=>{cfg.ev.splice(i,1);save();rows()};box.appendChild(r)})}
+$('add').onclick=()=>{cfg.ev.push({t:0,text:'',on:true,se:'ding'});save();rows()};
+$('defaults').onclick=()=>{if(confirm('初期値に戻しますか？')){cfg.ev=JSON.parse(JSON.stringify(DEF));save();rows()}};
+$('tSe').onclick=()=>{unlock();se('start')};
+$('tEnd').onclick=()=>{unlock();se('end')};
+$('tVoice').onclick=()=>{unlock();stopSound();speak('ブース移動まで、残り5分です')};
+$('rep').value=cfg.rep;$('rate').value=cfg.rate;
+$('rep').oninput=e=>{cfg.rep=+e.target.value||2;save()};$('rate').oninput=e=>{cfg.rate=+e.target.value||1;save()};
+rows();draw();
+</script>
+</body>
+</html>
