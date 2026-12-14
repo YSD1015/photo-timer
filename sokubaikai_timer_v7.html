@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>即売会タイマー Ver7</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#111;color:#fff;font-family:-apple-system,BlinkMacSystemFont,sans-serif;display:flex;justify-content:center;min-height:100vh}
+.c{width:100%;max-width:420px;padding:20px;padding-bottom:calc(24px + env(safe-area-inset-bottom));text-align:center}
+.p{display:flex;justify-content:center;gap:24px;margin:8px 0 24px}.w{width:120px}
+select{width:100%;height:180px;font-size:32px;background:#222;color:#fff;border:2px solid #555;border-radius:12px}
+#t{font-size:84px;font-weight:bold;margin:28px 0;color:#fff}.run{color:#ffd400!important}.danger{color:#ff4444!important;animation:b 1s infinite}
+@keyframes b{50%{opacity:.3}}
+button{width:100%;padding:18px;margin:8px 0;font-size:28px;border:none;border-radius:14px;color:#fff;touch-action:manipulation}
+button:active{filter:brightness(.85)}
+#start{background:#28a745}#pause{background:#ff9800}#reset{background:#666}#s{margin-top:12px;color:#ccc;font-size:20px}
+#a{margin-top:6px;color:#999;font-size:15px;min-height:20px}
+.tests{display:flex;gap:8px;margin-top:14px}.tests button{font-size:16px;padding:10px;margin:0;background:#444}
+.tl{margin-top:18px;color:#888;font-size:13px}
+#settingsOpen{margin-top:16px;background:#333;font-size:16px;padding:12px}
+#recover{display:none;margin-top:12px;background:#b36b00;font-size:17px;padding:13px}
+#ov{position:fixed;inset:0;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;z-index:9;padding:18px}
+#ov[hidden]{display:none}
+.box{background:#222;border-radius:16px;padding:22px;width:100%;max-width:340px}.box p{font-size:22px;margin:0 0 10px}
+#ok{background:#d33}#ng{background:#555}
+#settings{position:fixed;inset:0;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;z-index:10;padding:16px}
+#settings[hidden]{display:none}
+.panel{background:#222;border:1px solid #444;border-radius:16px;padding:20px;width:100%;max-width:380px;max-height:88vh;overflow:auto;text-align:left}
+.panel h2{font-size:22px;margin:0 0 18px;text-align:center}
+.setting{margin:18px 0}
+.setting label{display:flex;justify-content:space-between;gap:12px;font-size:16px;margin-bottom:9px}
+.setting small{display:block;color:#aaa;line-height:1.5;margin-top:6px}
+.setting input[type=range]{width:100%;accent-color:#28a745}
+.mode{display:flex;gap:8px}
+.mode button{font-size:16px;padding:12px 8px;margin:0;background:#444;flex:1}
+.mode button.active{background:#276b3a;outline:2px solid #65bd7b}
+.panelActions{display:flex;gap:8px;margin-top:20px}
+.panelActions button{font-size:17px;padding:13px;margin:0}
+#settingsClose{background:#555}#settingsTest{background:#286a9b}
+.value{font-variant-numeric:tabular-nums;color:#ffd400}
+</style>
+</head>
+<body>
+<div class="c">
+  <div class="p">
+    <div class="w"><div>分</div><select id="m" size="5" aria-label="分"></select></div>
+    <div class="w"><div>秒</div><select id="sec" size="5" aria-label="秒"></select></div>
+  </div>
+  <div id="t">03:00</div>
+  <button id="start">スタート</button>
+  <button id="pause">一時停止</button>
+  <button id="reset">リセット</button>
+  <div id="s">状態：停止中</div>
+  <div id="a">音：未確認（スタートか音テストで有効になります）</div>
+  <div class="tl">音テスト</div>
+  <div class="tests">
+    <button id="tS">開始音</button>
+    <button id="tE">終了音</button>
+    <button id="tV">読み上げ</button>
+  </div>
+  <button id="settingsOpen">⚙ 音声設定</button>
+  <button id="recover">音声を再有効化</button>
+</div>
+
+<div id="ov" hidden>
+  <div class="box">
+    <p>タイマーをリセットしますか？</p>
+    <button id="ok">リセットする</button>
+    <button id="ng">キャンセル</button>
+  </div>
+</div>
+
+<div id="settings" hidden>
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <h2 id="settingsTitle">音声設定</h2>
+    <div class="setting">
+      <label>読み上げモード</label>
+      <div class="mode">
+        <button id="modeA" type="button">A 標準・自然</button>
+        <button id="modeB" type="button">B 明瞭・はっきり</button>
+      </div>
+      <small>モードを選ぶと速度の初期値が切り替わります。速度・音量はあとから個別に調整できます。</small>
+    </div>
+    <div class="setting">
+      <label for="rate">読み上げ速度 <span class="value" id="rateValue">0.95</span></label>
+      <input id="rate" type="range" min="0.70" max="1.30" step="0.05" value="0.95">
+      <small>遅めにすると聞き取りやすくなる場合があります。</small>
+    </div>
+    <div class="setting">
+      <label for="volume">読み上げ音量 <span class="value" id="volumeValue">100%</span></label>
+      <input id="volume" type="range" min="0" max="1" step="0.05" value="1">
+    </div>
+    <div class="setting">
+      <label for="beepVolume">開始・終了音量 <span class="value" id="beepValue">10%</span></label>
+      <input id="beepVolume" type="range" min="0" max="0.5" step="0.01" value="0.1">
+    </div>
+    <div class="panelActions">
+      <button id="settingsTest" type="button">読み上げテスト</button>
+      <button id="settingsClose" type="button">閉じる</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const m=$('m'),sec=$('sec'),t=$('t'),startB=$('start'),pauseB=$('pause'),resetB=$('reset'),s=$('s'),a=$('a');
+for(let i=0;i<=99;i++)m.add(new Option(String(i).padStart(2,'0'),i,i===3,i===3));
+for(let i=0;i<=59;i++)sec.add(new Option(String(i).padStart(2,'0'),i,i===0,i===0));
+
+let timer=null,end=0,remain=180,total=180,paused=false,fired=new Set(),wake=null,ctx=null,live=[];
+let audioNeedsGesture=false;
+const V=[[60,'いっぷんまえ'],[30,'さんじゅうびょうまえ'],[10,'じゅうびょうまえ'],[5,'ごー'],[4,'よん'],[3,'さん'],[2,'にー'],[1,'いち']];
+const DEFAULTS={mode:'A',rate:0.95,volume:1,beepVolume:0.1};
+let settings={...DEFAULTS};
+try{const saved=JSON.parse(localStorage.getItem('sokubaikaiTimerSettingsV7')||'null');if(saved)settings={...settings,...saved}}catch(e){}
+function saveSettings(){try{localStorage.setItem('sokubaikaiTimerSettingsV7',JSON.stringify(settings))}catch(e){}}
+
+function fmt(x){x=Math.max(0,Math.ceil(x));return String(Math.floor(x/60)).padStart(2,'0')+':'+String(x%60).padStart(2,'0')}
+function draw(x){t.textContent=fmt(x);t.className='';if(timer){t.classList.add('run');if(x<=5)t.classList.add('danger')}}
+function audioState(){
+  const state=ctx?ctx.state:'未初期化';
+  if(state==='running'){a.textContent='音：有効';$('recover').style.display='none';audioNeedsGesture=false}
+  else if(state==='interrupted'||state==='suspended'){
+    a.textContent='音：一時停止中（必要に応じて音声を再有効化）';
+    if(timer||paused)$('recover').style.display='block';
+  }else if(state==='未初期化'){a.textContent='音：未確認（スタートか音テストで有効になります）'}
+  else{a.textContent='音：'+state}
+}
+function getAudioContext(){
+  if(!ctx){
+    const C=window.AudioContext||window.webkitAudioContext;
+    if(C){ctx=new C();ctx.onstatechange=audioState}
+  }
+  return ctx;
+}
+async function resumeAudioFromGesture(){
+  const c=getAudioContext();
+  if(!c)return false;
+  try{
+    if(c.state!=='running')await c.resume();
+    audioState();
+    return c.state==='running';
+  }catch(e){audioState();return false}
+}
+function beepAt(c,at,d,volume){
+  const o=c.createOscillator(),g=c.createGain();
+  o.type='square';o.frequency.value=2400;
+  const st=c.currentTime+at;
+  const v=Math.max(0,Math.min(.5,volume));
+  g.gain.setValueAtTime(0,st);
+  g.gain.linearRampToValueAtTime(v,st+.005);
+  g.gain.setValueAtTime(v,st+Math.max(.015,d-.01));
+  g.gain.linearRampToValueAtTime(0,st+d);
+  o.connect(g);g.connect(c.destination);
+  o.start(st);o.stop(st+d+.025);
+  live.push(o);o.onended=()=>{live=live.filter(x=>x!==o);try{o.disconnect();g.disconnect()}catch(e){}};
+}
+function pip(){const c=getAudioContext();if(c&&c.state==='running')beepAt(c,0,.12,settings.beepVolume);else audioState()}
+function endSe(){
+  const c=getAudioContext();if(!c||c.state!=='running'){audioState();return}
+  // 短い音をAudioContextの時間軸上に順番に配置する
+  for(let k=0;k<4;k++)for(let i=0;i<4;i++)beepAt(c,k*.95+i*.15,i===3?.16:.07,settings.beepVolume);
+}
+function stopBeeps(){live.forEach(o=>{try{o.stop()}catch(e){}});live=[]}
+function stopSpeech(){try{if('speechSynthesis'in window)speechSynthesis.cancel()}catch(e){}}
+function stopSounds(){stopSpeech();stopBeeps()}
+function unlockSpeech(){
+  if(!('speechSynthesis'in window))return;
+  try{
+    speechSynthesis.getVoices();
+    // iOS Safariでは、ユーザー操作中に一度呼び出しておくと後続の読み上げが安定する場合がある。
+    const warmup=new SpeechSynthesisUtterance(' ');
+    warmup.lang='ja-JP';warmup.volume=0;
+    speechSynthesis.speak(warmup);
+  }catch(e){}
+}
+function speak(txt){
+  if(!('speechSynthesis'in window))return;
+  try{
+    const u=new SpeechSynthesisUtterance(txt);
+    u.lang='ja-JP';
+    u.pitch=1.0;
+    u.rate=Math.max(.7,Math.min(1.3,Number(settings.rate)||.95));
+    u.volume=Math.max(0,Math.min(1,Number(settings.volume)));
+    const voices=speechSynthesis.getVoices();
+    const japanese=voices.find(v=>v.lang&&v.lang.toLowerCase()==='ja-jp')||voices.find(v=>v.lang&&v.lang.toLowerCase().startsWith('ja'));
+    if(japanese)u.voice=japanese;
+    speechSynthesis.speak(u);
+  }catch(e){}
+}
+function unlockAll(){
+  try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
+  unlockSpeech();
+}
+async function userAudioStart(){
+  unlockAll();
+  const ok=await resumeAudioFromGesture();
+  if(!ok){a.textContent='音：有効化できません。もう一度タップしてください';$('recover').style.display='block'}
+  return ok;
+}
+function voiceCheck(x){
+  for(const [at,txt] of V){
+    if(fired.has(at))continue;
+    if(x<=at){fired.add(at);if(x>=at-2)speak(txt)}
+  }
+}
+function markUnused(){
+  fired.clear();
+  V.forEach(([at])=>{if(at>total||(at===60&&total<90)||(at===30&&total<=35))fired.add(at)});
+}
+let lastResumeAttempt=0;
+async function tryResumeAfterReturn(){
+  if(!timer&&!paused)return;
+  if(!ctx)return;
+  if(ctx.state==='running')return;
+  // Safariの復帰直後は自動再開できない場合がある。失敗時はユーザー操作を案内する。
+  if(Date.now()-lastResumeAttempt<1500)return;
+  lastResumeAttempt=Date.now();
+  try{await ctx.resume()}catch(e){}
+  audioState();
+  if(ctx.state!=='running'){$('recover').style.display='block';a.textContent='音：タップして再有効化してください'}
+}
+async function wlOn(){try{if('wakeLock'in navigator)wake=await navigator.wakeLock.request('screen')}catch(e){}}
+async function wlOff(){try{if(wake){await wake.release();wake=null}}catch(e){}}
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='visible'&&timer){wlOn();tick();tryResumeAfterReturn()}
+});
+window.addEventListener('pageshow',()=>{if(timer){tick();tryResumeAfterReturn()}});
+
+function tick(){
+  if(!timer)return;
+  remain=(end-Date.now())/1000;
+  const x=Math.ceil(remain);
+  draw(x);
+  voiceCheck(x);
+  if(remain<=0){
+    clearInterval(timer);timer=null;draw(0);s.textContent='状態：終了';endSe();wlOff();
+  }
+}
+startB.onclick=async()=>{
+  if(timer)return;
+  stopSounds();
+  const ok=await userAudioStart();
+  total=(+m.value*60)+(+sec.value);if(total<=0)return;
+  if(!ok){s.textContent='状態：音声を確認してください';return}
+  pip();remain=total;markUnused();end=Date.now()+remain*1000;
+  timer=setInterval(tick,100);paused=false;pauseB.textContent='一時停止';s.textContent='状態：動作中';draw(remain);wlOn();
+};
+pauseB.onclick=async()=>{
+  stopSounds();
+  if(!timer&&!paused)return;
+  if(timer){clearInterval(timer);timer=null;paused=true;pauseB.textContent='再開';s.textContent='状態：一時停止中'}
+  else{
+    const ok=await userAudioStart();
+    if(!ok){s.textContent='状態：音声を確認してください';return}
+    end=Date.now()+remain*1000;timer=setInterval(tick,100);paused=false;pauseB.textContent='一時停止';s.textContent='状態：動作中';
+  }
+  draw(remain);
+};
+function doReset(){
+  stopSounds();clearInterval(timer);timer=null;paused=false;pauseB.textContent='一時停止';
+  remain=(+m.value*60)+(+sec.value);s.textContent='状態：停止中';fired.clear();draw(remain);wlOff();
+}
+resetB.onclick=()=>{if(timer||paused){$('ov').hidden=false}else doReset()};
+$('ok').onclick=()=>{$('ov').hidden=true;doReset()};
+$('ng').onclick=()=>{$('ov').hidden=true};
+m.onchange=sec.onchange=()=>{if(!timer&&!paused){remain=(+m.value*60)+(+sec.value);draw(remain)}};
+
+$('tS').onclick=async()=>{stopSounds();if(await userAudioStart())pip()};
+$('tE').onclick=async()=>{stopSounds();if(await userAudioStart())endSe()};
+$('tV').onclick=async()=>{stopSounds();unlockAll();await userAudioStart();speak('さんじゅうびょうまえ')};
+$('recover').onclick=async()=>{
+  unlockAll();
+  const ok=await resumeAudioFromGesture();
+  if(ok){a.textContent='音：有効';$('recover').style.display='none';if(timer)tick()}
+  else{a.textContent='音：再有効化できません。もう一度タップしてください'}
+};
+
+function renderSettings(){
+  $('modeA').classList.toggle('active',settings.mode==='A');
+  $('modeB').classList.toggle('active',settings.mode==='B');
+  $('rate').value=settings.rate;
+  $('volume').value=settings.volume;
+  $('beepVolume').value=settings.beepVolume;
+  $('rateValue').textContent=Number(settings.rate).toFixed(2);
+  $('volumeValue').textContent=Math.round(settings.volume*100)+'%';
+  $('beepValue').textContent=Math.round(settings.beepVolume*100)+'%';
+}
+$('settingsOpen').onclick=()=>{$('settings').hidden=false;renderSettings()};
+$('settingsClose').onclick=()=>{$('settings').hidden=true};
+$('settings').addEventListener('click',e=>{if(e.target===$('settings'))$('settings').hidden=true});
+$('modeA').onclick=()=>{settings.mode='A';settings.rate=.95;saveSettings();renderSettings()};
+$('modeB').onclick=()=>{settings.mode='B';settings.rate=1.05;saveSettings();renderSettings()};
+$('rate').oninput=e=>{settings.rate=Number(e.target.value);saveSettings();renderSettings()};
+$('volume').oninput=e=>{settings.volume=Number(e.target.value);saveSettings();renderSettings()};
+$('beepVolume').oninput=e=>{settings.beepVolume=Number(e.target.value);saveSettings();renderSettings()};
+$('settingsTest').onclick=async()=>{unlockAll();await userAudioStart();stopSpeech();speak('さんじゅうびょうまえ')};
+
+renderSettings();
+audioState();
+draw(180);
+</script>
+</body>
+</html>
