@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>即売会タイマー Ver5</title>
+<style>
+body{margin:0;background:#111;color:#fff;font-family:sans-serif;display:flex;justify-content:center;min-height:100vh}
+.c{width:100%;max-width:420px;padding:20px;box-sizing:border-box;text-align:center}
+.p{display:flex;justify-content:center;gap:24px;margin:8px 0 24px}.w{width:120px}
+select{width:100%;height:180px;font-size:32px;background:#222;color:#fff;border:2px solid #555;border-radius:12px}
+#t{font-size:84px;font-weight:bold;margin:28px 0;color:#fff}.run{color:#ffd400!important}.danger{color:#ff4444!important;animation:b 1s infinite}
+@keyframes b{50%{opacity:.3}}
+button{width:100%;padding:18px;margin:8px 0;font-size:28px;border:none;border-radius:14px;color:#fff}
+#start{background:#28a745}#pause{background:#ff9800}#reset{background:#666}#s{margin-top:12px;color:#ccc;font-size:20px}
+#a{margin-top:6px;color:#999;font-size:15px}
+.tests{display:flex;gap:8px;margin-top:14px}.tests button{font-size:16px;padding:10px;margin:0;background:#444}
+.tl{margin-top:18px;color:#888;font-size:13px}
+</style></head><body><div class="c">
+<div class="p"><div class="w"><div>分</div><select id="m" size="5"></select></div><div class="w"><div>秒</div><select id="sec" size="5"></select></div></div>
+<div id="t">03:00</div><button id="start">スタート</button><button id="pause">一時停止</button><button id="reset">リセット</button>
+<div id="s">状態：停止中</div><div id="a">音：未確認（スタートか音テストで有効になります）</div>
+<div class="tl">音テスト</div>
+<div class="tests"><button id="tS">開始音</button><button id="tE">終了音</button><button id="tV">読み上げ</button></div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const m=$('m'),sec=$('sec'),t=$('t'),startB=$('start'),pauseB=$('pause'),resetB=$('reset'),s=$('s'),a=$('a');
+for(let i=0;i<=99;i++)m.add(new Option(String(i).padStart(2,'0'),i,i===3,i===3));
+for(let i=0;i<=59;i++)sec.add(new Option(String(i).padStart(2,'0'),i,i===0,i===0));
+let timer=null,end=0,remain=180,total=180,paused=false,fired=new Set(),wake=null,ctx=null,live=[],spOK=false;
+const SEV=0.1; /* 開始音・終了音の音量(0〜1)。大きくしたい時はここを上げる */
+const V=[[60,'1分前'],[30,'30秒前'],[10,'10秒前'],[5,'ごー'],[4,'よん'],[3,'さん'],[2,'にー'],[1,'いち']];
+
+function fmt(x){x=Math.max(0,Math.ceil(x));return String(Math.floor(x/60)).padStart(2,'0')+':'+String(x%60).padStart(2,'0')}
+function draw(x){t.textContent=fmt(x);t.className='';if(timer){t.classList.add('run');if(x<=5)t.classList.add('danger');}}
+
+/* ---- 音（ブラウザで生成。MP3は使わない） ---- */
+function audioState(){a.textContent=ctx&&ctx.state==='running'?'音：有効':'音：無効（スタートか音テストを押すと有効になります）'}
+function ac(){
+ if(!ctx){const C=window.AudioContext||window.webkitAudioContext;if(C){ctx=new C();ctx.onstatechange=audioState}}
+ if(ctx&&ctx.state!=='running'&&ctx.state!=='closed'){ctx.resume().catch(()=>{})}
+ return ctx}
+function beep(at,d){const c=ac();if(!c)return;
+ const o=c.createOscillator(),g=c.createGain();o.type='square';o.frequency.value=2400;
+ const st=c.currentTime+at;
+ g.gain.setValueAtTime(0,st);g.gain.linearRampToValueAtTime(SEV,st+.005);g.gain.setValueAtTime(SEV,st+d-.01);g.gain.linearRampToValueAtTime(0,st+d);
+ o.connect(g);g.connect(c.destination);o.start(st);o.stop(st+d+.02);
+ live.push(o);o.onended=()=>{live=live.filter(x=>x!==o)}}
+function pip(){beep(0,.12)}                       /* 開始音：ピッ */
+function endSe(){for(let k=0;k<4;k++)for(let i=0;i<4;i++)beep(k*.95+i*.15,i===3?.16:.07)} /* 終了音：ピピピピッ×4（ここを差し替えればMP3にも変えられる） */
+function unlock(){
+ try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
+ ac();
+ if(!spOK&&'speechSynthesis'in window){try{speechSynthesis.getVoices();const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u);spOK=true}catch(e){}}
+ audioState()}
+function stopSounds(){
+ try{speechSynthesis.cancel()}catch(e){}
+ live.forEach(o=>{try{o.stop()}catch(e){}});live=[]}
+function say(txt){const u=new SpeechSynthesisUtterance(txt);u.lang='ja-JP';u.pitch=1.3;u.rate=1.05;speechSynthesis.speak(u)}
+function speak(txt){if(!('speechSynthesis'in window))return;
+ try{if(speechSynthesis.paused)speechSynthesis.resume();
+  if(speechSynthesis.speaking||speechSynthesis.pending){speechSynthesis.cancel();setTimeout(()=>say(txt),80)}else say(txt)}catch(e){}}
+
+/* ---- スリープ防止 ---- */
+async function wlOn(){try{if('wakeLock'in navigator)wake=await navigator.wakeLock.request('screen')}catch(e){}}
+async function wlOff(){try{if(wake){await wake.release();wake=null}}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&timer){wlOn();ac();tick()}});
+
+/* ---- タイマー ---- */
+function voiceCheck(x){ /* その秒を過ぎたら一度だけ言う（遅れても飛ばさない／2秒以上遅れたものは言わない） */
+ for(const [at,txt] of V){if(fired.has(at))continue;if(x<=at){fired.add(at);if(x>=at-2)speak(txt)}}}
+function markUnused(){fired.clear();V.forEach(([at])=>{if(at>total||(at===60&&total<90)||(at===30&&total<=35))fired.add(at)})}
+function tick(){
+ if(!timer)return;
+ remain=(end-Date.now())/1000;const x=Math.ceil(remain);draw(x);ac();voiceCheck(x);
+ if(remain<=0){clearInterval(timer);timer=null;draw(0);s.textContent='状態：終了';endSe();wlOff()}}
+startB.onclick=()=>{
+ if(timer)return; /* 動作中は何もしない */
+ stopSounds();unlock();
+ total=(+m.value*60)+(+sec.value);if(total<=0)return;
+ pip();remain=total;markUnused();end=Date.now()+remain*1000;
+ timer=setInterval(tick,100);paused=false;pauseB.textContent='一時停止';s.textContent='状態：動作中';draw(remain);wlOn()};
+pauseB.onclick=()=>{
+ stopSounds();if(!timer&&!paused)return;
+ if(timer){clearInterval(timer);timer=null;paused=true;pauseB.textContent='再開';s.textContent='状態：一時停止中'}
+ else{unlock();end=Date.now()+remain*1000;timer=setInterval(tick,100);paused=false;pauseB.textContent='一時停止';s.textContent='状態：動作中'}
+ draw(remain)};
+resetB.onclick=()=>{stopSounds();clearInterval(timer);timer=null;paused=false;pauseB.textContent='一時停止';
+ remain=(+m.value*60)+(+sec.value);s.textContent='状態：停止中';fired.clear();draw(remain);wlOff()};
+m.onchange=sec.onchange=()=>{if(!timer&&!paused){remain=(+m.value*60)+(+sec.value);draw(remain)}};
+
+/* ---- 音テスト ---- */
+$('tS').onclick=()=>{stopSounds();unlock();pip()};
+$('tE').onclick=()=>{stopSounds();unlock();endSe()};
+$('tV').onclick=()=>{stopSounds();unlock();setTimeout(()=>speak('10秒前'),100)};
+setInterval(audioState,1000);
+draw(180);
+</script></body></html>
