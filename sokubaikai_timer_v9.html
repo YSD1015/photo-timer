@@ -1,0 +1,1098 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>音声カウントダウンタイマー</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=Noto+Sans+JP:wght@500;700;900&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --item-height: 56px;
+      --wheel-height: 224px;
+    }
+
+    * {
+      -webkit-tap-highlight-color: transparent;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100dvh;
+      overflow: hidden;
+      background-color: #0b0f19;
+      color: #f8fafc;
+      font-family: 'Inter', 'Noto Sans JP', -apple-system, BlinkMacSystemFont, sans-serif;
+      touch-action: manipulation;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* ドラムロールピッカー（くるくる設定）のスタイル */
+    .wheel-container {
+      position: relative;
+      height: var(--wheel-height);
+      overflow: hidden;
+      border-radius: 1.25rem;
+      background: linear-gradient(180deg, rgba(15, 23, 42, 0.95) 0%, rgba(30, 41, 59, 0.75) 50%, rgba(15, 23, 42, 0.95) 100%);
+      box-shadow: inset 0 2px 12px rgba(0, 0, 0, 0.6), 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    .wheel-scroller {
+      height: 100%;
+      overflow-y: scroll;
+      scroll-snap-type: y mandatory;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      padding-top: calc((var(--wheel-height) - var(--item-height)) / 2);
+      padding-bottom: calc((var(--wheel-height) - var(--item-height)) / 2);
+    }
+
+    .wheel-scroller::-webkit-scrollbar {
+      display: none;
+    }
+
+    .wheel-item {
+      height: var(--item-height);
+      scroll-snap-align: center;
+      scroll-snap-stop: always;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-variant-numeric: tabular-nums;
+      font-size: 2.15rem;
+      font-weight: 700;
+      color: #64748b;
+      transition: transform 0.12s ease-out, color 0.12s ease-out, opacity 0.12s ease-out;
+      cursor: pointer;
+    }
+
+    .wheel-item.active {
+      color: #ffffff;
+      transform: scale(1.12);
+      text-shadow: 0 0 18px rgba(251, 191, 36, 0.35);
+    }
+
+    .wheel-item.near {
+      color: #94a3b8;
+      transform: scale(0.96);
+    }
+
+    /* 中央選択ハイライトバンド */
+    .wheel-highlight {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      top: 50%;
+      height: var(--item-height);
+      transform: translateY(-50%);
+      border-radius: 0.85rem;
+      background: rgba(255, 255, 255, 0.07);
+      border-top: 1px solid rgba(251, 191, 36, 0.45);
+      border-bottom: 1px solid rgba(251, 191, 36, 0.45);
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    /* 上下フェードマスク */
+    .wheel-mask {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 3;
+      background: linear-gradient(
+        180deg,
+        rgba(11, 15, 25, 0.92) 0%,
+        rgba(11, 15, 25, 0.25) 26%,
+        rgba(11, 15, 25, 0) 40%,
+        rgba(11, 15, 25, 0) 60%,
+        rgba(11, 15, 25, 0.25) 74%,
+        rgba(11, 15, 25, 0.92) 100%
+      );
+    }
+
+    /* プログレスリングアニメーション */
+    .progress-ring-circle {
+      transition: stroke-dashoffset 0.12s linear, stroke 0.3s ease;
+      transform: rotate(-90deg);
+      transform-origin: 50% 50%;
+    }
+
+    /* アラーム鳴動時のパルス */
+    @keyframes alarmPulse {
+      0%, 100% {
+        transform: scale(1);
+        box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.55);
+      }
+      50% {
+        transform: scale(1.03);
+        box-shadow: 0 0 0 18px rgba(245, 158, 11, 0);
+      }
+    }
+
+    .alarm-active {
+      animation: alarmPulse 0.65s infinite ease-in-out;
+    }
+
+    /* モーダルアニメーション */
+    @keyframes modalFadeIn {
+      from { opacity: 0; transform: scale(0.94); }
+      to { opacity: 1; transform: scale(1); }
+    }
+
+    .modal-card {
+      animation: modalFadeIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+  </style>
+</head>
+<body class="flex flex-col justify-between px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+
+  <!-- ヘッダー：タイトル＆音声テストボタン -->
+  <header class="w-full max-w-md mx-auto flex items-center justify-between pt-1">
+    <div class="flex items-center gap-2">
+      <span class="inline-block w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_10px_#fbbf24]"></span>
+      <h1 class="text-base sm:text-lg font-bold tracking-wide text-slate-100">音声タイマー</h1>
+    </div>
+
+    <button
+      id="soundTestBtn"
+      type="button"
+      class="flex items-center gap-1.5 px-3 py-2 rounded-full bg-slate-800/90 hover:bg-slate-700 active:scale-95 border border-slate-700/80 text-xs font-bold text-amber-300 transition shadow-sm"
+      aria-label="音声と電子音のテスト"
+    >
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14" />
+      </svg>
+      <span>音声テスト</span>
+    </button>
+  </header>
+
+  <!-- メインエリア：時間設定ピッカー / カウントダウン表示 -->
+  <main class="w-full max-w-md mx-auto flex-1 flex flex-col items-center justify-center my-2">
+
+    <!-- ① アイドル時：くるくるドラムロール設定 -->
+    <section id="pickerSection" class="w-full transition-opacity duration-200">
+      <div class="text-center mb-4">
+        <p class="text-xs font-medium text-slate-400 tracking-wider">上下にスワイプして時間を設定</p>
+        <div class="mt-1 inline-flex items-baseline gap-1 text-3xl sm:text-4xl font-extrabold text-white tabular-nums">
+          <span id="previewMin">02</span>
+          <span class="text-base font-bold text-slate-400">分</span>
+          <span id="previewSec">00</span>
+          <span class="text-base font-bold text-slate-400">秒</span>
+        </div>
+      </div>
+
+      <!-- 2列ドラムピッカー -->
+      <div class="grid grid-cols-2 gap-3 sm:gap-4 px-1">
+        <!-- 分ホイール (00 - 99) -->
+        <div class="flex flex-col items-center">
+          <span class="text-xs font-bold text-slate-400 mb-1.5 tracking-widest">分 (00〜99)</span>
+          <div class="wheel-container w-full border border-slate-800">
+            <div class="wheel-highlight"></div>
+            <div class="wheel-mask"></div>
+            <div id="minWheel" class="wheel-scroller" role="listbox" aria-label="分を選択"></div>
+          </div>
+        </div>
+
+        <!-- 秒ホイール (00 - 59) -->
+        <div class="flex flex-col items-center">
+          <span class="text-xs font-bold text-slate-400 mb-1.5 tracking-widest">秒 (00〜59)</span>
+          <div class="wheel-container w-full border border-slate-800">
+            <div class="wheel-highlight"></div>
+            <div class="wheel-mask"></div>
+            <div id="secWheel" class="wheel-scroller" role="listbox" aria-label="秒を選択"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 音声アナウンス予告バッジ -->
+      <div id="announcePreviewBox" class="mt-4 mx-1 px-3.5 py-2.5 rounded-2xl bg-slate-900/90 border border-slate-800/90 text-xs text-slate-300 flex items-center justify-between gap-2">
+        <span class="text-slate-400 shrink-0 font-bold">音声案内:</span>
+        <span id="announcePreviewText" class="text-right font-medium text-amber-200/90 truncate">残り1分・30秒・10秒・5〜1秒</span>
+      </div>
+    </section>
+
+    <!-- ② 動作中・一時停止中・終了時：デジタルカウントダウン表示 -->
+    <section id="countdownSection" class="hidden w-full flex flex-col items-center justify-center">
+      <div id="ringWrapper" class="relative w-64 h-64 sm:w-72 sm:h-72 flex items-center justify-center rounded-full bg-slate-900/70 border border-slate-800/80 shadow-2xl">
+        <svg class="w-full h-full" viewBox="0 0 260 260">
+          <!-- 背景トラック -->
+          <circle
+            cx="130"
+            cy="130"
+            r="114"
+            fill="transparent"
+            stroke="#1e293b"
+            stroke-width="10"
+          />
+          <!-- 残り時間リング -->
+          <circle
+            id="progressCircle"
+            class="progress-ring-circle"
+            cx="130"
+            cy="130"
+            r="114"
+            fill="transparent"
+            stroke="#fbbf24"
+            stroke-width="10"
+            stroke-linecap="round"
+            stroke-dasharray="716.28"
+            stroke-dashoffset="0"
+          />
+        </svg>
+
+        <!-- 中央デジタル時計 -->
+        <div class="absolute inset-0 flex flex-col items-center justify-center text-center px-4">
+          <span id="statusBadge" class="px-3 py-0.5 rounded-full text-xs font-bold tracking-wider bg-amber-500/15 text-amber-300 border border-amber-400/30 mb-2">
+            計測中
+          </span>
+          <div id="timeDisplay" class="text-6xl sm:text-7xl font-extrabold tracking-tight text-white tabular-nums leading-none">
+            02:00
+          </div>
+          <div id="totalSetLabel" class="mt-2.5 text-xs font-medium text-slate-400 tabular-nums">
+            設定時間 02:00
+          </div>
+        </div>
+      </div>
+
+      <!-- 現在のアナウンス字幕表示 -->
+      <div class="mt-5 h-9 flex items-center justify-center">
+        <p id="liveSubtitle" class="px-4 py-1.5 rounded-full bg-slate-800/80 border border-slate-700/60 text-xs sm:text-sm font-bold text-amber-300 opacity-0 transition-opacity duration-200">
+          終了まで残り1分
+        </p>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- フッター：操作ボタンエリア -->
+  <footer class="w-full max-w-md mx-auto pt-2">
+    <!-- アイドル状態：スタートボタン -->
+    <div id="idleControls" class="grid grid-cols-1 gap-3">
+      <button
+        id="startBtn"
+        type="button"
+        class="w-full py-4 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none text-slate-950 font-black text-lg tracking-wider shadow-lg shadow-amber-500/20 transition"
+      >
+        スタート
+      </button>
+    </div>
+
+    <!-- 動作中 / 一時停止中 / 終了状態：一時停止（再開）＆ リセット -->
+    <div id="activeControls" class="hidden grid grid-cols-2 gap-3">
+      <button
+        id="pauseResumeBtn"
+        type="button"
+        class="w-full py-4 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none text-slate-950 font-black text-lg tracking-wider shadow-lg shadow-amber-500/20 transition"
+      >
+        一時停止
+      </button>
+
+      <button
+        id="resetBtn"
+        type="button"
+        class="w-full py-4 rounded-2xl bg-slate-800 hover:bg-slate-700 active:scale-[0.98] border border-slate-700 text-slate-100 font-bold text-lg tracking-wider shadow-md transition"
+      >
+        リセット
+      </button>
+    </div>
+  </footer>
+
+  <!-- カスタム確認ダイアログ（タイマー動作中のリセット確認） -->
+  <div
+    id="resetConfirmModal"
+    class="hidden fixed inset-0 z-50 flex items-center justify-center px-5 bg-slate-950/80 backdrop-blur-sm"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="modalTitle"
+  >
+    <div class="modal-card w-full max-w-xs rounded-3xl bg-slate-900 border border-slate-700/90 p-6 shadow-2xl text-center">
+      <div class="w-12 h-12 mx-auto mb-3 rounded-full bg-amber-500/15 border border-amber-400/30 flex items-center justify-center text-amber-400">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
+        </svg>
+      </div>
+      <h2 id="modalTitle" class="text-lg font-extrabold text-white mb-1.5">
+        リセットしていいですか？
+      </h2>
+      <p class="text-xs text-slate-400 mb-6 leading-relaxed">
+        現在タイマーが動作中です。<br />リセットすると最初の設定時間に戻ります。
+      </p>
+      <div class="grid grid-cols-2 gap-3">
+        <button
+          id="modalCancelBtn"
+          type="button"
+          class="py-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-700 text-sm font-bold text-slate-200 transition"
+        >
+          キャンセル
+        </button>
+        <button
+          id="modalConfirmResetBtn"
+          type="button"
+          class="py-3.5 rounded-xl bg-rose-600 hover:bg-rose-500 active:scale-95 text-sm font-extrabold text-white shadow-lg shadow-rose-600/25 transition"
+        >
+          リセット
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- トースト通知（音声テスト結果や注意表示用） -->
+  <div
+    id="toastBanner"
+    class="pointer-events-none fixed top-[max(4.2rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-slate-800/95 border border-slate-600/80 text-xs font-bold text-slate-100 shadow-xl opacity-0 transition-opacity duration-200 whitespace-nowrap"
+  >
+    音声テスト中...
+  </div>
+
+  <script>
+    /**
+     * iPhone Safari 安定動作特化型 Web Audio + Web Speech カウントダウンタイマー
+     * - 外部MP3不使用（Web Audio APIのオシレーター合成音のみ）
+     * - iOS Safariのバックグラウンド音声サスペンド防止（無音Keep-Aliveオシレーター）
+     * - SpeechSynthesisのGC対策＆ユーザー操作時アンロック
+     */
+    (function () {
+      'use strict';
+
+      // ==========================================
+      // 1. 定数・状態管理
+      // ==========================================
+      const STATE = {
+        IDLE: 'idle',
+        RUNNING: 'running',
+        PAUSED: 'paused',
+        FINISHED: 'finished'
+      };
+
+      const ITEM_HEIGHT = 56;
+      const CIRCUMFERENCE = 2 * Math.PI * 114; // 716.28...
+
+      let appState = STATE.IDLE;
+      let selectedMin = 2; // デフォルト 02分00秒
+      let selectedSec = 0;
+      let initialTotalSeconds = 120;
+      let remainingMs = 120000;
+      let endTimestamp = 0;
+      let tickIntervalId = null;
+      let announcedSecondsSet = new Set();
+
+      // Web Audio API 関連
+      let audioCtx = null;
+      let keepAliveOsc = null;
+      let keepAliveGain = null;
+      let alarmTimeoutIds = [];
+
+      // Web Speech API 関連（GCによる途中切断防止用配列）
+      let japaneseVoice = null;
+      const activeUtterances = [];
+
+      // UIタイマーID
+      let subtitleTimeoutId = null;
+      let toastTimeoutId = null;
+
+      // ==========================================
+      // 2. DOM要素の取得
+      // ==========================================
+      const minWheel = document.getElementById('minWheel');
+      const secWheel = document.getElementById('secWheel');
+      const previewMin = document.getElementById('previewMin');
+      const previewSec = document.getElementById('previewSec');
+      const announcePreviewText = document.getElementById('announcePreviewText');
+
+      const pickerSection = document.getElementById('pickerSection');
+      const countdownSection = document.getElementById('countdownSection');
+      const ringWrapper = document.getElementById('ringWrapper');
+      const progressCircle = document.getElementById('progressCircle');
+      const statusBadge = document.getElementById('statusBadge');
+      const timeDisplay = document.getElementById('timeDisplay');
+      const totalSetLabel = document.getElementById('totalSetLabel');
+      const liveSubtitle = document.getElementById('liveSubtitle');
+
+      const idleControls = document.getElementById('idleControls');
+      const activeControls = document.getElementById('activeControls');
+      const startBtn = document.getElementById('startBtn');
+      const pauseResumeBtn = document.getElementById('pauseResumeBtn');
+      const resetBtn = document.getElementById('resetBtn');
+      const soundTestBtn = document.getElementById('soundTestBtn');
+
+      const resetConfirmModal = document.getElementById('resetConfirmModal');
+      const modalCancelBtn = document.getElementById('modalCancelBtn');
+      const modalConfirmResetBtn = document.getElementById('modalConfirmResetBtn');
+      const toastBanner = document.getElementById('toastBanner');
+
+      // ==========================================
+      // 3. ユーティリティ関数
+      // ==========================================
+      function pad2(num) {
+        return String(num).padStart(2, '0');
+      }
+
+      function formatSecondsToMMSS(totalSec) {
+        const safeSec = Math.max(0, Math.ceil(totalSec));
+        const m = Math.floor(safeSec / 60);
+        const s = safeSec % 60;
+        return `${pad2(m)}:${pad2(s)}`;
+      }
+
+      function showToast(message, durationMs = 2600) {
+        toastBanner.textContent = message;
+        toastBanner.classList.remove('opacity-0');
+        toastBanner.classList.add('opacity-100');
+
+        if (toastTimeoutId) clearTimeout(toastTimeoutId);
+        toastTimeoutId = setTimeout(() => {
+          toastBanner.classList.remove('opacity-100');
+          toastBanner.classList.add('opacity-0');
+        }, durationMs);
+      }
+
+      function showLiveSubtitle(message, durationMs = 2200) {
+        liveSubtitle.textContent = message;
+        liveSubtitle.classList.remove('opacity-0');
+        liveSubtitle.classList.add('opacity-100');
+
+        if (subtitleTimeoutId) clearTimeout(subtitleTimeoutId);
+        subtitleTimeoutId = setTimeout(() => {
+          liveSubtitle.classList.remove('opacity-100');
+          liveSubtitle.classList.add('opacity-0');
+        }, durationMs);
+      }
+
+      // ==========================================
+      // 4. Web Audio API（電子音合成・iOS安定化）
+      // ==========================================
+      function ensureAudioContext() {
+        try {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (!AudioContextClass) return null;
+
+          if (!audioCtx) {
+            audioCtx = new AudioContextClass();
+          }
+          if (audioCtx.state === 'suspended') {
+            audioCtx.resume();
+          }
+          return audioCtx;
+        } catch (err) {
+          console.error('AudioContext初期化エラー:', err);
+          return null;
+        }
+      }
+
+      /**
+       * iOS Safariでカウントダウン中にオーディオ回路がスリープするのを防ぐ無音オシレーター
+       */
+      function startAudioKeepAlive() {
+        const ctx = ensureAudioContext();
+        if (!ctx || keepAliveOsc) return;
+
+        try {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(20, ctx.currentTime);
+          // 聴こえない極小ゲイン（0にするとiOSが最適化で停止する場合があるため極小値）
+          gain.gain.setValueAtTime(0.00001, ctx.currentTime);
+
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+
+          keepAliveOsc = osc;
+          keepAliveGain = gain;
+        } catch (err) {
+          console.error('KeepAlive開始エラー:', err);
+        }
+      }
+
+      function stopAudioKeepAlive() {
+        if (keepAliveOsc) {
+          try {
+            keepAliveOsc.stop();
+            keepAliveOsc.disconnect();
+          } catch (_) {
+            // すでに停止済みの場合は無視
+          }
+          keepAliveOsc = null;
+        }
+        if (keepAliveGain) {
+          try {
+            keepAliveGain.disconnect();
+          } catch (_) {
+            // 無視
+          }
+          keepAliveGain = null;
+        }
+      }
+
+      /**
+       * 指定周波数・開始時刻・長さでクリアな電子音を鳴らす
+       */
+      function playTone(freq, startTime, durationSec, peakVolume = 0.32) {
+        const ctx = ensureAudioContext();
+        if (!ctx) return;
+
+        try {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, startTime);
+
+          // クリックノイズを防ぐ滑らかなエンベロープ
+          gain.gain.setValueAtTime(0.0001, startTime);
+          gain.gain.exponentialRampToValueAtTime(peakVolume, startTime + 0.008);
+          gain.gain.setValueAtTime(peakVolume, Math.max(startTime + 0.01, startTime + durationSec - 0.012));
+          gain.gain.exponentialRampToValueAtTime(0.0001, startTime + durationSec);
+
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+
+          osc.start(startTime);
+          osc.stop(startTime + durationSec + 0.01);
+        } catch (err) {
+          console.error('電子音再生エラー:', err);
+        }
+      }
+
+      /**
+       * 開始音：「ピッ」（1000Hz）
+       */
+      function playStartBeep() {
+        const ctx = ensureAudioContext();
+        if (!ctx) return;
+        const now = ctx.currentTime + 0.01;
+        playTone(1000, now, 0.13, 0.34);
+      }
+
+      /**
+       * 終了音：「ピピピピッ × 10回」（2048Hz、10セット繰り返し）
+       */
+      function playFinishAlarm() {
+        stopFinishAlarm();
+        const ctx = ensureAudioContext();
+        if (!ctx) return;
+
+        const freq = 2048;
+        const beepDur = 0.07;
+        const lastBeepDur = 0.18;
+        const gap = 0.06;
+        const groupIntervalMs = 920;
+
+        for (let group = 0; group < 10; group++) {
+          const timerId = setTimeout(() => {
+            if (appState !== STATE.FINISHED) return;
+            const c = ensureAudioContext();
+            if (!c) return;
+            const t0 = c.currentTime + 0.01;
+            playTone(freq, t0, beepDur, 0.34);
+            playTone(freq, t0 + (beepDur + gap) * 1, beepDur, 0.34);
+            playTone(freq, t0 + (beepDur + gap) * 2, beepDur, 0.34);
+            playTone(freq, t0 + (beepDur + gap) * 3, lastBeepDur, 0.36);
+          }, group * groupIntervalMs);
+          alarmTimeoutIds.push(timerId);
+        }
+      }
+
+      function stopFinishAlarm() {
+        alarmTimeoutIds.forEach((id) => clearTimeout(id));
+        alarmTimeoutIds = [];
+      }
+
+      // ==========================================
+      // 5. Web Speech API（日本語音声アナウンス）
+      // ==========================================
+      if ('speechSynthesis' in window) {
+        // 起動時に音声リストの読み込みをトリガーしておく
+        window.speechSynthesis.getVoices();
+        window.speechSynthesis.onvoiceschanged = () => {
+          window.speechSynthesis.getVoices();
+        };
+      }
+
+      /**
+       * iOS Safari対策：ユーザー操作（ボタンタップ）時に極小音量の空白発話で音声エンジンをアンロック
+       * ※空文字('')やvolume=0だとiOSが再生許可として認識しないため全角スペース・volume=0.01を使用
+       */
+      function unlockSpeechEngine() {
+        if (!('speechSynthesis' in window)) return;
+        try {
+          if (window.speechSynthesis.paused) {
+            window.speechSynthesis.resume();
+          }
+          const dummy = new SpeechSynthesisUtterance('　');
+          dummy.lang = 'ja-JP';
+          dummy.volume = 0.01;
+          dummy.rate = 1.2;
+          activeUtterances.push(dummy);
+          const cleanup = () => {
+            const idx = activeUtterances.indexOf(dummy);
+            if (idx !== -1) activeUtterances.splice(idx, 1);
+          };
+          dummy.onend = cleanup;
+          dummy.onerror = cleanup;
+          window.speechSynthesis.speak(dummy);
+        } catch (err) {
+          console.error('Speechアンロックエラー:', err);
+        }
+      }
+
+      /**
+       * 日本語テキストを読み上げる
+       * @param {string} text 読み上げテキスト
+       * @param {number} rate 読み上げ速度
+       * @param {number} pitch 声の高さ
+       */
+      function speakAnnouncement(text, rate = 1.08, pitch = 1.0) {
+        if (!('speechSynthesis' in window)) return;
+
+        try {
+          // iOS Safariで一時停止状態に陥っている場合を解除
+          if (window.speechSynthesis.paused) {
+            window.speechSynthesis.resume();
+          }
+
+          const utter = new SpeechSynthesisUtterance(text);
+          // iOS Safariではvoiceオブジェクトを明示指定すると無音になるバグがあるためlang指定のみ行う
+          utter.lang = 'ja-JP';
+          utter.rate = rate;
+          utter.pitch = pitch;
+          utter.volume = 1.0;
+
+          // iOS Safariで発話中にGCされるのを防ぐため参照を保持
+          activeUtterances.push(utter);
+          const cleanup = () => {
+            const idx = activeUtterances.indexOf(utter);
+            if (idx !== -1) activeUtterances.splice(idx, 1);
+          };
+          utter.onend = cleanup;
+          utter.onerror = cleanup;
+
+          // iOS Safariではcancel()直後の同一タイミングでspeak()を呼ぶと破棄されるため少し間を空ける
+          if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+            window.speechSynthesis.cancel();
+            setTimeout(() => {
+              window.speechSynthesis.speak(utter);
+            }, 50);
+          } else {
+            window.speechSynthesis.speak(utter);
+          }
+        } catch (err) {
+          console.error('音声読み上げエラー:', err);
+        }
+      }
+
+      // ==========================================
+      // 6. ドラムロール（くるくる設定）の構築と制御
+      // ==========================================
+      function populateWheel(wheelEl, maxVal) {
+        const fragment = document.createDocumentFragment();
+        for (let i = 0; i <= maxVal; i++) {
+          const item = document.createElement('div');
+          item.className = 'wheel-item';
+          item.dataset.value = String(i);
+          item.textContent = pad2(i);
+          item.setAttribute('role', 'option');
+
+          // タップでその数字へスムーズスクロール
+          item.addEventListener('click', () => {
+            wheelEl.scrollTo({
+              top: i * ITEM_HEIGHT,
+              behavior: 'smooth'
+            });
+          });
+
+          fragment.appendChild(item);
+        }
+        wheelEl.appendChild(fragment);
+      }
+
+      function updateWheelVisualState(wheelEl, selectedIndex) {
+        const items = wheelEl.children;
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          const diff = Math.abs(i - selectedIndex);
+          item.classList.remove('active', 'near');
+          if (diff === 0) {
+            item.classList.add('active');
+            item.setAttribute('aria-selected', 'true');
+          } else {
+            item.setAttribute('aria-selected', 'false');
+            if (diff === 1) {
+              item.classList.add('near');
+            }
+          }
+        }
+      }
+
+      function updatePickerSummary() {
+        previewMin.textContent = pad2(selectedMin);
+        previewSec.textContent = pad2(selectedSec);
+
+        const totalSec = selectedMin * 60 + selectedSec;
+        startBtn.disabled = totalSec <= 0;
+
+        if (totalSec <= 0) {
+          announcePreviewText.textContent = '1秒以上に設定してください';
+          return;
+        }
+
+        const cues = [];
+        if (totalSec > 65) cues.push('残り1分');
+        if (totalSec > 35) cues.push('残り30秒');
+        if (totalSec > 10) cues.push('残り10秒');
+        cues.push('5〜1秒カウント');
+        announcePreviewText.textContent = cues.join('・');
+      }
+
+      function setupWheelScrollListener(wheelEl, maxVal, onValueChange) {
+        let rafScheduled = false;
+
+        wheelEl.addEventListener(
+          'scroll',
+          () => {
+            if (rafScheduled) return;
+            rafScheduled = true;
+
+            requestAnimationFrame(() => {
+              rafScheduled = false;
+              const rawIndex = Math.round(wheelEl.scrollTop / ITEM_HEIGHT);
+              const clampedIndex = Math.max(0, Math.min(maxVal, rawIndex));
+              updateWheelVisualState(wheelEl, clampedIndex);
+              onValueChange(clampedIndex);
+              updatePickerSummary();
+            });
+          },
+          { passive: true }
+        );
+      }
+
+      function setWheelPositionImmediate(wheelEl, value) {
+        wheelEl.scrollTop = value * ITEM_HEIGHT;
+        updateWheelVisualState(wheelEl, value);
+      }
+
+      // ==========================================
+      // 7. カウントダウン表示・進捗リング更新
+      // ==========================================
+      function renderCountdownUI(remMs) {
+        const displaySec = Math.max(0, Math.ceil(remMs / 1000));
+        timeDisplay.textContent = formatSecondsToMMSS(displaySec);
+
+        const totalMs = Math.max(1000, initialTotalSeconds * 1000);
+        const ratio = Math.max(0, Math.min(1, remMs / totalMs));
+        const offset = CIRCUMFERENCE * (1 - ratio);
+        progressCircle.style.strokeDashoffset = String(offset);
+
+        // 残り時間に応じたリング色変化
+        if (displaySec === 0) {
+          progressCircle.style.stroke = '#f43f5e'; // rose-500
+        } else if (displaySec <= 10) {
+          progressCircle.style.stroke = '#fb7185'; // rose-400
+        } else if (displaySec <= 30) {
+          progressCircle.style.stroke = '#f59e0b'; // amber-500
+        } else {
+          progressCircle.style.stroke = '#fbbf24'; // amber-400
+        }
+      }
+
+      // ==========================================
+      // 8. 音声アナウンス判定ロジック
+      // ==========================================
+      function evaluateVoiceAnnouncements(ceilSec) {
+        if (ceilSec <= 0 || announcedSecondsSet.has(ceilSec)) return;
+
+        // ① 1分前（設定時間が65秒より多い場合）
+        if (ceilSec === 60 && initialTotalSeconds > 65) {
+          announcedSecondsSet.add(60);
+          const msg = '終了まで残り1分';
+          speakAnnouncement(msg, 1.08, 1.0);
+          showLiveSubtitle(msg, 2600);
+          return;
+        }
+
+        // ② 30秒前（設定時間が35秒より多い場合）
+        if (ceilSec === 30 && initialTotalSeconds > 35) {
+          announcedSecondsSet.add(30);
+          const msg = '終了まで残り30秒';
+          speakAnnouncement(msg, 1.08, 1.0);
+          showLiveSubtitle(msg, 2600);
+          return;
+        }
+
+        // ③ 10秒前（設定時間が10秒より多い場合）
+        if (ceilSec === 10 && initialTotalSeconds > 10) {
+          announcedSecondsSet.add(10);
+          const msg = '終了まで残り10秒';
+          speakAnnouncement(msg, 1.08, 1.0);
+          showLiveSubtitle(msg, 2200);
+          return;
+        }
+
+        // ④ 5秒前〜1秒前（1秒ずつ自然なイントネーションで読み上げ）
+        const finalFiveMap = {
+          5: { speech: 'ごー。', label: '5' },
+          4: { speech: 'よん。', label: '4' },
+          3: { speech: 'さん。', label: '3' },
+          2: { speech: 'にー。', label: '2' },
+          1: { speech: 'いち。', label: '1' }
+        };
+
+        if (finalFiveMap[ceilSec]) {
+          announcedSecondsSet.add(ceilSec);
+          const entry = finalFiveMap[ceilSec];
+          speakAnnouncement(entry.speech, 1.05, 1.0);
+          showLiveSubtitle(entry.label, 850);
+        }
+      }
+
+      // ==========================================
+      // 9. タイマー状態遷移（開始・一時停止・再開・終了・リセット）
+      // ==========================================
+      function clearTickLoop() {
+        if (tickIntervalId !== null) {
+          clearInterval(tickIntervalId);
+          tickIntervalId = null;
+        }
+      }
+
+      function handleTimerFinished() {
+        clearTickLoop();
+        appState = STATE.FINISHED;
+        remainingMs = 0;
+        renderCountdownUI(0);
+
+        statusBadge.textContent = '終了';
+        statusBadge.className = 'px-3 py-0.5 rounded-full text-xs font-bold tracking-wider bg-rose-500/20 text-rose-300 border border-rose-400/40 mb-2';
+        ringWrapper.classList.add('alarm-active');
+        pauseResumeBtn.disabled = true;
+
+        showLiveSubtitle('時間になりました！', 9500);
+        playFinishAlarm();
+      }
+
+      function onTimerTick() {
+        if (appState !== STATE.RUNNING) return;
+
+        const now = Date.now();
+        remainingMs = Math.max(0, endTimestamp - now);
+        renderCountdownUI(remainingMs);
+
+        if (remainingMs <= 0) {
+          handleTimerFinished();
+          return;
+        }
+
+        const ceilSec = Math.ceil(remainingMs / 1000);
+        evaluateVoiceAnnouncements(ceilSec);
+      }
+
+      function startTimer() {
+        const totalSec = selectedMin * 60 + selectedSec;
+        if (totalSec <= 0) {
+          showToast('1秒以上に設定してください');
+          return;
+        }
+
+        // ユーザー操作の瞬間にWeb AudioとSpeechSynthesisを有効化
+        ensureAudioContext();
+        startAudioKeepAlive();
+        unlockSpeechEngine();
+        playStartBeep();
+
+        initialTotalSeconds = totalSec;
+        remainingMs = totalSec * 1000;
+        announcedSecondsSet.clear();
+
+        // 設定時間そのものが60/30/10/5秒などの場合、開始直後の重複発話を防ぐ
+        announcedSecondsSet.add(totalSec);
+
+        appState = STATE.RUNNING;
+        endTimestamp = Date.now() + remainingMs;
+
+        // 画面切り替え
+        pickerSection.classList.add('hidden');
+        countdownSection.classList.remove('hidden');
+        idleControls.classList.add('hidden');
+        activeControls.classList.remove('hidden');
+
+        ringWrapper.classList.remove('alarm-active');
+        pauseResumeBtn.disabled = false;
+        pauseResumeBtn.textContent = '一時停止';
+        pauseResumeBtn.className = 'w-full py-4 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none text-slate-950 font-black text-lg tracking-wider shadow-lg shadow-amber-500/20 transition';
+
+        statusBadge.textContent = '計測中';
+        statusBadge.className = 'px-3 py-0.5 rounded-full text-xs font-bold tracking-wider bg-amber-500/15 text-amber-300 border border-amber-400/30 mb-2';
+        totalSetLabel.textContent = `設定時間 ${formatSecondsToMMSS(initialTotalSeconds)}`;
+
+        renderCountdownUI(remainingMs);
+
+        clearTickLoop();
+        tickIntervalId = setInterval(onTimerTick, 80);
+      }
+
+      function pauseTimer() {
+        if (appState !== STATE.RUNNING) return;
+
+        clearTickLoop();
+        remainingMs = Math.max(0, endTimestamp - Date.now());
+        appState = STATE.PAUSED;
+
+        if ('speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+        }
+
+        statusBadge.textContent = '一時停止中';
+        statusBadge.className = 'px-3 py-0.5 rounded-full text-xs font-bold tracking-wider bg-sky-500/15 text-sky-300 border border-sky-400/30 mb-2';
+
+        pauseResumeBtn.textContent = '再開';
+        pauseResumeBtn.className = 'w-full py-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-black text-lg tracking-wider shadow-lg shadow-emerald-500/20 transition';
+      }
+
+      function resumeTimer() {
+        if (appState !== STATE.PAUSED) return;
+
+        ensureAudioContext();
+        startAudioKeepAlive();
+        unlockSpeechEngine();
+
+        appState = STATE.RUNNING;
+        endTimestamp = Date.now() + remainingMs;
+
+        statusBadge.textContent = '計測中';
+        statusBadge.className = 'px-3 py-0.5 rounded-full text-xs font-bold tracking-wider bg-amber-500/15 text-amber-300 border border-amber-400/30 mb-2';
+
+        pauseResumeBtn.textContent = '一時停止';
+        pauseResumeBtn.className = 'w-full py-4 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-[0.98] text-slate-950 font-black text-lg tracking-wider shadow-lg shadow-amber-500/20 transition';
+
+        clearTickLoop();
+        tickIntervalId = setInterval(onTimerTick, 80);
+      }
+
+      function executeResetToIdle() {
+        clearTickLoop();
+        stopFinishAlarm();
+        stopAudioKeepAlive();
+
+        if ('speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+        }
+
+        appState = STATE.IDLE;
+        announcedSecondsSet.clear();
+        ringWrapper.classList.remove('alarm-active');
+        liveSubtitle.classList.remove('opacity-100');
+        liveSubtitle.classList.add('opacity-0');
+
+        // 画面をドラムロール設定に戻す
+        countdownSection.classList.add('hidden');
+        pickerSection.classList.remove('hidden');
+        activeControls.classList.add('hidden');
+        idleControls.classList.remove('hidden');
+
+        // ドラムロール位置を再同期
+        setWheelPositionImmediate(minWheel, selectedMin);
+        setWheelPositionImmediate(secWheel, selectedSec);
+        updatePickerSummary();
+      }
+
+      // ==========================================
+      // 10. リセット確認モーダル＆イベント登録
+      // ==========================================
+      function openResetConfirmModal() {
+        resetConfirmModal.classList.remove('hidden');
+      }
+
+      function closeResetConfirmModal() {
+        resetConfirmModal.classList.add('hidden');
+      }
+
+      startBtn.addEventListener('click', () => {
+        startTimer();
+      });
+
+      pauseResumeBtn.addEventListener('click', () => {
+        if (appState === STATE.RUNNING) {
+          pauseTimer();
+        } else if (appState === STATE.PAUSED) {
+          resumeTimer();
+        }
+      });
+
+      resetBtn.addEventListener('click', () => {
+        // タイマーが動いているとき（計測中・一時停止中）は確認アラートを表示
+        if (appState === STATE.RUNNING || appState === STATE.PAUSED) {
+          openResetConfirmModal();
+        } else {
+          executeResetToIdle();
+        }
+      });
+
+      modalCancelBtn.addEventListener('click', () => {
+        closeResetConfirmModal();
+      });
+
+      modalConfirmResetBtn.addEventListener('click', () => {
+        closeResetConfirmModal();
+        executeResetToIdle();
+      });
+
+      // モーダル背景タップでキャンセル
+      resetConfirmModal.addEventListener('click', (e) => {
+        if (e.target === resetConfirmModal) {
+          closeResetConfirmModal();
+        }
+      });
+
+      // 音声テストボタン
+      soundTestBtn.addEventListener('click', () => {
+        ensureAudioContext();
+        playStartBeep();
+
+        // タップイベントの同期処理内で直接読み上げを呼び出し、iOS Safariの制限を確実に解除
+        speakAnnouncement('音声テスト。準備完了です。', 1.08, 1.0);
+
+        showToast('開始音「ピッ」と音声をテスト再生しました（消音モードにご注意）', 3200);
+      });
+
+      // バックグラウンド復帰時の時刻再同期
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && appState === STATE.RUNNING) {
+          ensureAudioContext();
+          onTimerTick();
+        }
+      });
+
+      // ==========================================
+      // 11. 初期化処理
+      // ==========================================
+      function init() {
+        populateWheel(minWheel, 99);
+        populateWheel(secWheel, 59);
+
+        setupWheelScrollListener(minWheel, 99, (val) => {
+          selectedMin = val;
+        });
+
+        setupWheelScrollListener(secWheel, 59, (val) => {
+          selectedSec = val;
+        });
+
+        // デフォルト 02分00秒 にセット
+        setWheelPositionImmediate(minWheel, selectedMin);
+        setWheelPositionImmediate(secWheel, selectedSec);
+        updatePickerSummary();
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>
